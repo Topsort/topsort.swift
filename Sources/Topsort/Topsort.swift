@@ -23,7 +23,7 @@ public extension TopsortProtocol {
 public class Topsort: TopsortProtocol {
     public static let shared = Topsort()
     public internal(set) var isConfigured = false
-    @FilePersistedValue(storePath: PathHelper.path(for: "com.topsort.analytics.opaque-user-id.plist"))
+    @FilePersistedValue(storePath: PathHelper.path(for: OPAQUE_USER_ID_FILE_NAME))
     private var _opaqueUserId: String?
     // Read from Event initializers on any thread, written by configure and set(opaqueUserId:).
     private let identityLock = NSLock()

@@ -5,7 +5,7 @@ class PathHelper {
     private static let legacyPath: String = NSSearchPathForDirectoriesInDomains(.documentDirectory, .userDomainMask, true)[0]
     private static let storagePath: String = {
         let appSupport = NSSearchPathForDirectoriesInDomains(.applicationSupportDirectory, .userDomainMask, true)[0]
-        let dir = "\(appSupport)/com.topsort.analytics"
+        let dir = "\(appSupport)/\(STORAGE_DIRECTORY_NAME)"
         try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
         migrateFromDocuments(to: dir)
         return dir
@@ -18,9 +18,9 @@ class PathHelper {
     private static func migrateFromDocuments(to newDir: String) {
         let fileManager = FileManager.default
         let files = [
-            "com.topsort.analytics.opaque-user-id.plist",
-            "com.topsort.analytics.event-queue.plist",
-            "com.topsort.analytics.pending-events.plist",
+            OPAQUE_USER_ID_FILE_NAME,
+            EVENT_QUEUE_FILE_NAME,
+            PENDING_EVENTS_FILE_NAME,
         ]
         for file in files {
             let oldPath = "\(legacyPath)/\(file)"
