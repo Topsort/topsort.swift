@@ -9,7 +9,7 @@ class EventManager {
     static let shared = EventManager()
     private let serialQueue = DispatchQueue(label: "com.topsort.analytics.EventManager")
     private var periodicEvent: PeriodicEvent
-    @FilePersistedValue(storePath: PathHelper.path(for: "com.topsort.analytics.event-queue.plist"))
+    @FilePersistedValue(storePath: PathHelper.path(for: EVENT_QUEUE_FILE_NAME))
     var _eventQueue: [EventItem]?
     private var eventQueue: [EventItem] {
         get {
@@ -25,7 +25,7 @@ class EventManager {
         }
     }
 
-    @FilePersistedValue(storePath: PathHelper.path(for: "com.topsort.analytics.pending-events.plist"))
+    @FilePersistedValue(storePath: PathHelper.path(for: PENDING_EVENTS_FILE_NAME))
     var _pendingEvents: [UUID: PendingEvents]?
     private var pendingEvents: [UUID: PendingEvents] {
         get {

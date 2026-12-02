@@ -100,3 +100,12 @@ let MAX_EVENTS_PER_BATCH = 500
 /// into that request, not just the type that went over. No single type may exceed it in one
 /// outgoing batch; events past the cap stay queued for the next one.
 let MAX_EVENTS_PER_TYPE_PER_BATCH = 50
+
+/// Renaming this strands the opaque user id already stored on devices.
+let OPAQUE_USER_ID_FILE_NAME = "com.topsort.analytics.opaque-user-id.plist"
+/// Renaming this strands the queued events already stored on devices.
+let EVENT_QUEUE_FILE_NAME = "com.topsort.analytics.event-queue.plist"
+/// Renaming this strands the pending-events ledger already stored on devices.
+let PENDING_EVENTS_FILE_NAME = "com.topsort.analytics.pending-events.plist"
+/// Renaming this strands every stored file already under Application Support on devices.
+let STORAGE_DIRECTORY_NAME = "com.topsort.analytics"

@@ -12,6 +12,13 @@ final class PersistedFormatTests: XCTestCase {
         XCTAssertEqual(MAX_EVENTS_PER_TYPE_PER_BATCH, 50)
     }
 
+    func testStoredFileNames() {
+        XCTAssertEqual(OPAQUE_USER_ID_FILE_NAME, "com.topsort.analytics.opaque-user-id.plist")
+        XCTAssertEqual(EVENT_QUEUE_FILE_NAME, "com.topsort.analytics.event-queue.plist")
+        XCTAssertEqual(PENDING_EVENTS_FILE_NAME, "com.topsort.analytics.pending-events.plist")
+        XCTAssertEqual(STORAGE_DIRECTORY_NAME, "com.topsort.analytics")
+    }
+
     func testRetryBackoffIsCappedExponential() {
         let last = Date(timeIntervalSince1970: 1_700_000_000)
         func wait(_ retries: Int) -> TimeInterval {
