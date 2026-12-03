@@ -164,7 +164,8 @@ class EventModelTests: XCTestCase {
     }
 
     func testItemWithEmptyProductIdIsInvalid() {
-        XCTAssertEqual(errors([PurchaseItem(productId: "", unitPrice: 1)]), ["items[0] (): productId must not be empty"])
+        XCTAssertEqual(errors([PurchaseItem(productId: "", unitPrice: 1)]), ["items[0] (): productId must not be empty or blank"])
+        XCTAssertEqual(errors([PurchaseItem(productId: " \n", unitPrice: 1)]).count, 1)
     }
 
     func testPurchaseValidationReportsEveryBrokenFieldOfEveryItem() {

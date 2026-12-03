@@ -320,8 +320,8 @@ public struct PurchaseItem: Codable {
     /// A price of exactly 0 (a gift) passes here; it is left out of the report without a message.
     var validationErrors: [String] {
         var errors: [String] = []
-        if productId.isEmpty {
-            errors.append("productId must not be empty")
+        if productId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            errors.append("productId must not be empty or blank")
         }
         if let quantity, quantity < 1 {
             errors.append("quantity must be at least 1, was \(quantity)")

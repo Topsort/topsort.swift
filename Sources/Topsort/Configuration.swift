@@ -27,7 +27,7 @@ public enum DiscardReason: Sendable {
     /// for example a purchase whose items all have a `unitPrice` of 0. The log names the field.
     case invalidEvent
     /// Items left out of a purchase that was still reported, because the API would reject the
-    /// whole purchase for any one of them: an empty `productId`, a `quantity` below 1, or a
+    /// whole purchase for any one of them: an empty or blank `productId`, a `quantity` below 1, or a
     /// `unitPrice` below 0 or not finite. The count is items, not events. The log names the field.
     /// Items at a `unitPrice` of exactly 0 (gifts) are left out without being reported.
     case invalidItem
