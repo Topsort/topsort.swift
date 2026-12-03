@@ -91,54 +91,79 @@ class EventModelTests: XCTestCase {
     // MARK: - PurchaseEvent validation
 
     private func errors(_ items: [PurchaseItem]) -> [String] {
-        PurchaseEvent(items: items, occurredAt: Date.now).validationErrors
+        PurchaseEvent(items: items, occurredAt: Date.now).invalidItems.flatMap(\.errors)
     }
 
-    func testValidPurchaseHasNoValidationErrors() {
+    private func reported(_ items: [PurchaseItem]) -> [String]? {
+        PurchaseEvent(items: items, occurredAt: Date.now).reportable()?.items.map(\.productId)
+    }
+
+    func testValidPurchaseIsReportedWhole() {
         XCTAssertEqual(errors([PurchaseItem(productId: "p1", unitPrice: 0.01, quantity: 1)]), [])
         XCTAssertEqual(errors([PurchaseItem(productId: "p1", unitPrice: 9.99)]), [], "quantity defaults to 1 in the API")
+        XCTAssertEqual(reported([PurchaseItem(productId: "p1", unitPrice: 9.99), PurchaseItem(productId: "p2", unitPrice: 1)]), ["p1", "p2"])
     }
 
-    func testPurchaseWithEveryItemAtZeroIsInvalid() {
-        XCTAssertEqual(errors([PurchaseItem(productId: "p1", unitPrice: 0)]), ["total price is zero: every item has unitPrice 0"])
-        XCTAssertEqual(errors([PurchaseItem(productId: "p1", unitPrice: 0), PurchaseItem(productId: "p2", unitPrice: 0)]), ["total price is zero: every item has unitPrice 0"])
+    func testPurchaseWithNothingLeftIsNotReportable() {
+        XCTAssertNil(reported([]))
+        XCTAssertNil(reported([PurchaseItem(productId: "p1", unitPrice: 0), PurchaseItem(productId: "p2", unitPrice: 0)]))
+        XCTAssertNil(reported([PurchaseItem(productId: "p1", unitPrice: -1)]))
+        XCTAssertNil(reported([PurchaseItem(productId: "bad", unitPrice: -1), PurchaseItem(productId: "gift", unitPrice: 0)]))
     }
 
-    func testFreeItemsAreLeftOutAndTheRestIsValid() {
+    func testFreeItemsAreLeftOutSilentlyAndTheRestIsReported() {
         let event = PurchaseEvent(
             items: [PurchaseItem(productId: "paid", unitPrice: 10), PurchaseItem(productId: "gift", unitPrice: 0)],
             occurredAt: Date.now,
             opaqueUserId: "u1",
             id: "order-1"
         )
-        XCTAssertEqual(event.validationErrors, [])
+        XCTAssertTrue(event.invalidItems.isEmpty)
         XCTAssertEqual(event.freeItems.map(\.productId), ["gift"])
-        let sent = event.withoutFreeItems()
-        XCTAssertEqual(sent.items.map(\.productId), ["paid"])
-        XCTAssertEqual(sent.id, "order-1")
-        XCTAssertEqual(sent.opaqueUserId, "u1")
-        XCTAssertEqual(sent.occurredAt, event.occurredAt)
+        let sent = try? XCTUnwrap(event.reportable())
+        XCTAssertEqual(sent?.items.map(\.productId), ["paid"])
+        XCTAssertEqual(sent?.id, "order-1")
+        XCTAssertEqual(sent?.opaqueUserId, "u1")
+        XCTAssertEqual(sent?.occurredAt, event.occurredAt)
     }
 
-    func testPurchaseWithNegativeUnitPriceIsInvalid() {
-        XCTAssertEqual(errors([PurchaseItem(productId: "p1", unitPrice: -5)]), ["items[0] (p1): unitPrice must be a finite number greater than 0, was -5.0"])
+    func testInvalidItemsAreLeftOutAndTheRestIsReported() {
+        let event = PurchaseEvent(items: [
+            PurchaseItem(productId: "ok", unitPrice: 1),
+            PurchaseItem(productId: "neg", unitPrice: -1),
+            PurchaseItem(productId: "", unitPrice: 2),
+            PurchaseItem(productId: "zero-qty", unitPrice: 3, quantity: 0),
+            PurchaseItem(productId: "gift", unitPrice: 0),
+        ], occurredAt: Date.now)
+        XCTAssertEqual(event.invalidItems.map(\.item.productId), ["neg", "", "zero-qty"])
+        XCTAssertEqual(event.freeItems.map(\.productId), ["gift"])
+        XCTAssertEqual(event.reportable()?.items.map(\.productId), ["ok"])
     }
 
-    func testPurchaseWithNonFiniteUnitPriceIsInvalid() {
+    func testGiftWithEmptyProductIdIsInvalidNotFree() {
+        let event = PurchaseEvent(items: [PurchaseItem(productId: "ok", unitPrice: 1), PurchaseItem(productId: "", unitPrice: 0)], occurredAt: Date.now)
+        XCTAssertEqual(event.invalidItems.count, 1)
+        XCTAssertTrue(event.freeItems.isEmpty)
+    }
+
+    func testItemWithNegativeUnitPriceIsInvalid() {
+        XCTAssertEqual(errors([PurchaseItem(productId: "p1", unitPrice: -5)]), ["items[0] (p1): unitPrice must be a finite number not below 0, was -5.0"])
+    }
+
+    func testItemWithNonFiniteUnitPriceIsInvalid() {
         XCTAssertEqual(errors([PurchaseItem(productId: "p1", unitPrice: .nan)]).count, 1)
         XCTAssertEqual(errors([PurchaseItem(productId: "p1", unitPrice: .infinity)]).count, 1)
     }
 
-    func testPurchaseWithZeroQuantityIsInvalid() {
+    func testItemWithZeroQuantityIsInvalid() {
         XCTAssertEqual(errors([PurchaseItem(productId: "p1", unitPrice: 1, quantity: 0)]), ["items[0] (p1): quantity must be at least 1, was 0"])
     }
 
-    func testPurchaseWithNegativeQuantityIsInvalid() {
+    func testItemWithNegativeQuantityIsInvalid() {
         XCTAssertEqual(errors([PurchaseItem(productId: "p1", unitPrice: 1, quantity: -2)]), ["items[0] (p1): quantity must be at least 1, was -2"])
     }
 
-    func testPurchaseWithEmptyItemsOrProductIdIsInvalid() {
-        XCTAssertEqual(errors([]), ["items must not be empty"])
+    func testItemWithEmptyProductIdIsInvalid() {
         XCTAssertEqual(errors([PurchaseItem(productId: "", unitPrice: 1)]), ["items[0] (): productId must not be empty"])
     }
 
@@ -149,7 +174,7 @@ class EventModelTests: XCTestCase {
         ])
         XCTAssertEqual(result, [
             "items[1] (bad): quantity must be at least 1, was 0",
-            "items[1] (bad): unitPrice must be a finite number greater than 0, was -1.0",
+            "items[1] (bad): unitPrice must be a finite number not below 0, was -1.0",
         ])
     }
 
