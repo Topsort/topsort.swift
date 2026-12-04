@@ -26,6 +26,13 @@
       "matchPackageNames": ["actions/upload-artifact", "actions/download-artifact"],
       "groupName": "artifact actions",
       "separateMajorMinor": false
+    },
+    {
+      "description": "The macos-15 runner hosts the Xcode 16.0 floor job in test.yml (README promises Xcode 16+). Never bump it",
+      "matchDatasources": ["github-runners"],
+      "matchPackageNames": ["macos"],
+      "matchCurrentValue": "15",
+      "enabled": false
     }
   ]
 }

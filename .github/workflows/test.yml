@@ -28,11 +28,16 @@ jobs:
   macos-floor:
     # README promises Xcode 16+; Xcode 16's type checker has rejected code newer
     # compilers accept (see PersistedFormat.swift), so keep building on the floor.
+    # Renovate is told not to bump this runner (see .github/renovate.json).
     name: macOS (swift test, Xcode 16 floor)
     runs-on: macos-15
     timeout-minutes: 20
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_16.0.app/Contents/Developer
     steps:
       - uses: actions/checkout@v7
+      - name: Check the floor toolchain is active
+        run: swift --version 2>&1 | tee /dev/stderr | grep -q "Swift version 6.0"
       - name: Build
         run: swift build
       - name: Run Swift tests
