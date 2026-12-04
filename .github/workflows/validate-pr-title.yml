@@ -9,7 +9,7 @@ permissions:
 jobs:
   validate:
     name: Validate PR title
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     steps:
       # The squash-merge subject becomes the commit release-please reads, so the title is
