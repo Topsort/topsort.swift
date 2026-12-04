@@ -25,6 +25,19 @@ jobs:
       - name: Run Swift tests
         run: swift test
 
+  macos-floor:
+    # README promises Xcode 16+; Xcode 16's type checker has rejected code newer
+    # compilers accept (see PersistedFormat.swift), so keep building on the floor.
+    name: macOS (swift test, Xcode 16 floor)
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build
+        run: swift build
+      - name: Run Swift tests
+        run: swift test
+
   ios:
     name: iOS simulator (xcodebuild test)
     runs-on: macos-26
