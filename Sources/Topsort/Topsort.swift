@@ -126,11 +126,15 @@ public class Topsort: TopsortProtocol {
             Logger.warning("track(purchase:) called before configure(). Event dropped.")
             return
         }
-        // The API fails the whole batch on one bad purchase, and a 4xx is never retried, so
-        // sending it would lose every event it travels with. Lose only it, here, where the log can say why.
-        let errors = event.validationErrors
-        guard errors.isEmpty else {
-            Logger.error("Purchase \(event.id) not reported: \(errors.joined(separator: "; "))")
+        // The API fails the whole batch on one bad item, and a 4xx is never retried, so sending it
+        // would lose every event it travels with. Lose only the item, here, where the log can say why.
+        let invalid = event.invalidItems
+        let errors = invalid.flatMap(\.errors)
+        guard let reported = event.reportable() else {
+            let reason = event.items.isEmpty ? "items must not be empty"
+                : errors.isEmpty ? "total price is zero: every item has unitPrice 0"
+                : errors.joined(separator: "; ")
+            Logger.error("Purchase \(event.id) not reported: \(reason)")
             EventManager.shared.discardInvalid()
             return
         }
@@ -138,7 +142,11 @@ public class Topsort: TopsortProtocol {
         if !free.isEmpty {
             Logger.debug("Purchase \(event.id): left out \(free.count) item(s) with unitPrice 0: \(free.map(\.productId).joined(separator: ", "))")
         }
-        EventManager.shared.push(event: .purchase(event.withoutFreeItems()))
+        EventManager.shared.push(event: .purchase(reported))
+        if !invalid.isEmpty {
+            Logger.error("Purchase \(event.id): left out \(invalid.count) invalid item(s): \(errors.joined(separator: "; "))")
+            EventManager.shared.discardInvalid(invalid.count, reason: .invalidItem)
+        }
     }
 
     public func track(pageview event: PageViewEvent) {

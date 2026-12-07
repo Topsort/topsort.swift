@@ -267,10 +267,10 @@ class EventManager {
         }
     }
 
-    /// For an event rejected before it was ever queued, so there is nothing to remove. Routed
-    /// through the serial queue anyway so the callback runs where it always does.
-    func discardInvalid() {
-        serialQueue.async { self.discarded(1, reason: .invalidEvent) }
+    /// For an event, or items of one, rejected before it was ever queued, so there is nothing to
+    /// remove. Routed through the serial queue anyway so the callback runs where it always does.
+    func discardInvalid(_ count: Int = 1, reason: DiscardReason = .invalidEvent) {
+        serialQueue.async { self.discarded(count, reason: reason) }
     }
 
     /// Must be called on serialQueue. A stored batch whose body no longer decodes still held at
