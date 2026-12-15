@@ -4,16 +4,13 @@ import XCTest
 
 class EventValidationTests: XCTestCase {
     private let product = Entity(type: .product, id: "p1")
-    private let pastTheLimit = Date.now.addingTimeInterval(MAX_FUTURE_OCCURRED_AT + 60)
-    private let withinTheLimit = Date.now.addingTimeInterval(MAX_FUTURE_OCCURRED_AT - 60)
-
     private func impression(placement: Placement? = nil, occurredAt: Date = Date.now, opaqueUserId: String = "u1") -> Event {
         Event(entity: product, occurredAt: occurredAt, opaqueUserId: opaqueUserId, placement: placement)
     }
 
     func testValidEventsHaveNoFieldErrors() {
         let placement = Placement(path: "/search", position: 1, page: 1, pageSize: 1)
-        XCTAssertEqual(impression(placement: placement, occurredAt: withinTheLimit).fieldErrors, [])
+        XCTAssertEqual(impression(placement: placement).fieldErrors, [])
         XCTAssertEqual(impression().fieldErrors, [], "placement is optional")
         XCTAssertEqual(RenderEvent(resolvedBidId: "b", occurredAt: Date.now, opaqueUserId: "u1").fieldErrors, [])
         XCTAssertEqual(PurchaseEvent(items: [], occurredAt: Date.now, opaqueUserId: "u1").fieldErrors, [])
@@ -41,16 +38,13 @@ class EventValidationTests: XCTestCase {
         )
     }
 
-    func testOccurredAtMoreThan24HoursAheadIsRejected() {
-        XCTAssertEqual(impression(occurredAt: pastTheLimit).fieldErrors.count, 1)
-        XCTAssertEqual(RenderEvent(resolvedBidId: "b", occurredAt: pastTheLimit, opaqueUserId: "u1").fieldErrors.count, 1)
-        XCTAssertEqual(PurchaseEvent(items: [], occurredAt: pastTheLimit, opaqueUserId: "u1").fieldErrors.count, 1)
-    }
-
-    /// The API does not check the time of a page view, so neither does the SDK.
-    func testPageViewOccurredAtIsNotChecked() {
-        let pageview = PageViewEvent(page: Page(type: "home", pageId: "home"), occurredAt: pastTheLimit, opaqueUserId: "u1")
-        XCTAssertEqual(pageview.fieldErrors, [])
+    /// A backend timestamp on a device whose clock runs days slow looks like the future here, yet
+    /// the API, on its own clock, accepts it. Only the API can tell, so the SDK never drops on time.
+    func testFutureOccurredAtIsLeftToTheAPI() {
+        let daysAhead = Date.now.addingTimeInterval(3 * 24 * 60 * 60)
+        XCTAssertEqual(impression(occurredAt: daysAhead).fieldErrors, [])
+        XCTAssertEqual(RenderEvent(resolvedBidId: "b", occurredAt: daysAhead, opaqueUserId: "u1").fieldErrors, [])
+        XCTAssertEqual(PurchaseEvent(items: [], occurredAt: daysAhead, opaqueUserId: "u1").fieldErrors, [])
     }
 
     func testAdditionalAttributionRequiresAResolvedBidId() {

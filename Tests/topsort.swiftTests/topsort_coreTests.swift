@@ -328,11 +328,9 @@ class TopsortCoreTests: XCTestCase {
         EventManager.shared.flushAt = 100
         Topsort.shared.set(opaqueUserId: "test-user")
         let product = Entity(type: .product, id: "p1")
-        let tomorrow = Date.now.addingTimeInterval(MAX_FUTURE_OCCURRED_AT + 60)
-
         Topsort.shared.track(impression: Event(entity: product, occurredAt: Date.now, placement: Placement(path: "/search", position: 0)))
         Topsort.shared.track(click: Event(entity: product, occurredAt: Date.now, additionalAttribution: Entity(type: .vendor, id: "v1")))
-        Topsort.shared.track(render: RenderEvent(resolvedBidId: "bid", occurredAt: tomorrow))
+        Topsort.shared.track(render: RenderEvent(resolvedBidId: "bid", occurredAt: Date.now, placement: Placement(path: "")))
         Topsort.shared.track(purchase: PurchaseEvent(items: [PurchaseItem(productId: "p1", unitPrice: 1)], occurredAt: Date.now, opaqueUserId: ""))
         Topsort.shared.track(pageview: PageViewEvent(page: Page(type: "home", pageId: "home"), occurredAt: Date.now, opaqueUserId: ""))
         Topsort.shared.track(click: Event(entity: product, occurredAt: Date.now, placement: Placement(path: "/search", position: 1)))
