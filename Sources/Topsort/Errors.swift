@@ -35,6 +35,32 @@ public struct TopsortError: Error, Decodable {
     /// Only `errCode` is required by the API.
     public let message: String?
     public let errCode: TopsortErrorCode
+    /// Sent by `/v2/events` on a 400 that can be tied to events: every rejected event, by reason.
+    let failures: [EventFailure]?
+
+    private enum CodingKeys: String, CodingKey {
+        case message, errCode, failures
+    }
+
+    /// `failures` is decoded on its own: a shape this SDK does not know must cost only the
+    /// failures, never the `errCode` and `message` every caller relies on.
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        message = try container.decodeIfPresent(String.self, forKey: .message)
+        errCode = try container.decode(TopsortErrorCode.self, forKey: .errCode)
+        failures = try? container.decodeIfPresent([EventFailure].self, forKey: .failures)
+    }
+}
+
+/// One reason `/v2/events` rejected events, with the position of each event it applies to.
+struct EventFailure: Decodable {
+    /// The request array holding the events, such as `impressions`.
+    let type: String
+    let errCode: String
+    let field: String?
+    let rule: String?
+    /// Positions within the `type` array, counting from 0.
+    let eventIndices: [Int]
 }
 
 public enum TopsortErrorCode: Decodable {

@@ -89,6 +89,45 @@ class HTTPClientErrorTests: XCTestCase {
         }
     }
 
+    /// The body `/v2/events` sends on a 400 that can be tied to events.
+    func testErrorDataParsesEventFailures() {
+        let json = """
+        {
+          "errCode": "bad_request",
+          "docUrl": "https://docs.topsort.com/api-reference/errors",
+          "message": "The request could not be parsed.",
+          "failures": [
+            { "type": "impressions", "errCode": "bad_request", "field": "opaqueUserId", "rule": "required",
+              "eventIndices": [0, 1, 2] },
+            { "type": "clicks", "errCode": "invalid_event_time", "eventIndices": [5] }
+          ]
+        }
+        """
+        guard case let .topsortError(tsError) = ErrorData(data: Data(json.utf8)) else {
+            return XCTFail("Expected .topsortError")
+        }
+        let failures = tsError.failures ?? []
+        XCTAssertEqual(failures.map(\.type), ["impressions", "clicks"])
+        XCTAssertEqual(failures.map(\.eventIndices), [[0, 1, 2], [5]])
+        XCTAssertEqual(failures.first?.field, "opaqueUserId")
+        XCTAssertEqual(failures.first?.rule, "required")
+        XCTAssertNil(failures.last?.field)
+    }
+
+    func testErrorDataKeepsErrCodeWhenFailuresHaveAnUnknownShape() {
+        let json = """
+        {"errCode": "bad_request", "message": "bad", "failures": [{"type": "impressions"}]}
+        """
+        guard case let .topsortError(tsError) = ErrorData(data: Data(json.utf8)) else {
+            return XCTFail("Expected .topsortError")
+        }
+        guard case .badRequest = tsError.errCode else {
+            return XCTFail("Expected .badRequest")
+        }
+        XCTAssertEqual(tsError.message, "bad")
+        XCTAssertNil(tsError.failures)
+    }
+
     func testErrorDataFallsBackToRawData() {
         let data = "not json".data(using: .utf8)
         let errorData = ErrorData(data: data)

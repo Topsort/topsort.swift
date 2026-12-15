@@ -21,7 +21,7 @@ Add to your `Package.swift`:
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/Topsort/topsort.swift.git", from: "1.4.2"), // x-release-please-version
+    .package(url: "https://github.com/Topsort/topsort.swift.git", from: "1.5.0"), // x-release-please-version
 ]
 ```
 
@@ -246,7 +246,7 @@ A `track` call appends the event to an in-memory queue and returns; nothing happ
 
 `configure()` throws `ConfigurationError` for an invalid `url`, `flushAt < 1` or `flushInterval <= 0`; until it succeeds, `track()` logs and drops the event and `executeAuctions()` throws `AuctionError.notConfigured`.
 
-Events the SDK gives up on are logged and dropped, and reported to `Configuration.onEventsDiscarded` with a `DiscardReason` and a count if you set it (queue eviction is logged at `.warning`, once per episode; the rest at `.error`): rejected by the API with a 4xx (408 and 429 are retried instead), retried 50 times without success, evicted as the oldest once the queue passes 5,000 events, or impossible to serialize (only the offending event is dropped, not its batch). Since the API rejects a whole purchase for one bad item, `track(purchase:)` leaves such items out before queuing it and sends the rest. Items with a `unitPrice` of exactly 0 (gifts, say) are left out silently. Items with an empty or blank `productId`, a `unitPrice` that is negative or not finite, or a `quantity` below 1 are left out, logged with the field at fault, and reported as `.invalidItem` with the number of items. A purchase with no item left to send (empty `items`, every item at 0 or invalid) is not queued, and is reported as `.invalidEvent`.
+Events the SDK gives up on are logged and dropped, and reported to `Configuration.onEventsDiscarded` with a `DiscardReason` and a count if you set it (queue eviction is logged at `.warning`, once per episode; the rest at `.error`): rejected by the API with a 4xx (408 and 429 are retried instead; when a 400 lists the events it rejected, only those are dropped and the rest of the batch is sent again), retried 50 times without success, evicted as the oldest once the queue passes 5,000 events, or impossible to serialize (only the offending event is dropped, not its batch). Any event with an empty `opaqueUserId`, a `placement` with an empty `path` or a `position`, `page` or `pageSize` below 1 (they count from 1, so pass a list index plus one), or an `additionalAttribution` without a `resolvedBidId` is dropped by its `track` call before it is queued, logged with the field at fault, and reported as `.invalidEvent`. Since the API rejects a whole purchase for one bad item, `track(purchase:)` leaves such items out before queuing it and sends the rest. Items with a `unitPrice` of exactly 0 (gifts, say) are left out silently. Items with an empty or blank `productId`, a `unitPrice` that is negative or not finite, or a `quantity` below 1 are left out, logged with the field at fault, and reported as `.invalidItem` with the number of items. A purchase with no item left to send (empty `items`, every item at 0 or invalid) is not queued, and is reported as `.invalidEvent`.
 
 `executeAuctions()` throws `AuctionError`:
 

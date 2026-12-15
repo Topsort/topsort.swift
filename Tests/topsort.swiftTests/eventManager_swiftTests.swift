@@ -502,6 +502,111 @@ class EventManagerTests: XCTestCase {
         waitForDiscard(discards, .retriesExhausted, 2)
     }
 
+    // MARK: - 400 listing the rejected events
+
+    private func rejection(_ failures: String) -> HTTPClientError {
+        let body = #"{"errCode":"bad_request","message":"The request could not be parsed.","failures":\#(failures)}"#
+        return .statusCode(code: 400, data: ErrorData(data: Data(body.utf8)))
+    }
+
+    /// Answers by body, not by call count: the shared EventManager can also send what earlier
+    /// tests left behind, and those posts must neither shift nor share this batch's answer.
+    private func rejectBatch(_ failures: String) {
+        let rejected = rejection(failures)
+        mockClient.postHandler = { [unowned self] body in
+            entityIds(body).contains("c0") ? .failure(rejected) : .success(Data())
+        }
+    }
+
+    /// Three impressions and a click, sent as one batch.
+    private func pushMixedBatch() {
+        eventManager.flushAt = 100
+        for id in ["i0", "i1", "i2"] {
+            eventManager.push(event: .impression(Event(entity: Entity(type: .product, id: id), occurredAt: Date.now)))
+        }
+        eventManager.push(event: .click(Event(entity: Entity(type: .product, id: "c0"), occurredAt: Date.now)))
+        eventManager.flush()
+    }
+
+    private func entityIds(_ data: Data?) -> [String] {
+        guard let data, let events = try? JSONDecoder().decode(Events.self, from: data) else { return [] }
+        return events.toItems().compactMap { item in
+            switch item {
+            case let .impression(event), let .click(event): return event.entity?.id
+            default: return nil
+            }
+        }
+    }
+
+    func testRejectedEventsAreDiscardedAndTheRestResent() {
+        let discards = recordDiscards()
+        let rejected = rejection(#"[{"type":"impressions","errCode":"bad_request","field":"placement.position","rule":"min","eventIndices":[1]}]"#)
+        mockClient.postHandler = { [unowned self] body in
+            entityIds(body) == ["i0", "i1", "i2", "c0"] ? .failure(rejected) : .success(Data())
+        }
+        pushMixedBatch()
+
+        waitForDiscard(discards, .permanentlyRejected, 1)
+        let resent = NSPredicate { _, _ in
+            self.mockClient.allPostedData.contains { self.entityIds($0) == ["i0", "i2", "c0"] }
+        }
+        wait(for: [expectation(for: resent, evaluatedWith: nil)], timeout: 3)
+    }
+
+    /// The resend can be rejected for a reason the first response did not list.
+    func testResendRejectedAgainDiscardsOnlyTheNewlyListedEvents() {
+        let discards = recordDiscards()
+        let first = rejection(#"[{"type":"impressions","errCode":"bad_request","eventIndices":[0]}]"#)
+        let second = rejection(#"[{"type":"clicks","errCode":"invalid_event_time","eventIndices":[0]}]"#)
+        mockClient.postHandler = { [unowned self] body in
+            switch entityIds(body) {
+            case ["i0", "i1", "i2", "c0"]: return .failure(first)
+            case ["i1", "i2", "c0"]: return .failure(second)
+            default: return .success(Data())
+            }
+        }
+        pushMixedBatch()
+
+        let resent = NSPredicate { _, _ in
+            self.mockClient.allPostedData.contains { self.entityIds($0) == ["i1", "i2"] }
+        }
+        wait(for: [expectation(for: resent, evaluatedWith: nil)], timeout: 3)
+        XCTAssertEqual(discards.all.map(\.1), [1, 1])
+    }
+
+    func testEveryEventRejectedSendsNothingMore() {
+        let discards = recordDiscards()
+        rejectBatch(#"""
+        [{"type":"impressions","errCode":"bad_request","eventIndices":[0,1,2]},
+         {"type":"clicks","errCode":"bad_request","eventIndices":[0]}]
+        """#)
+        pushMixedBatch()
+
+        waitForDiscard(discards, .permanentlyRejected, 4)
+        XCTAssertEqual(mockClient.allPostedData.filter { entityIds($0).contains("c0") }.count, 1, "the batch was sent again")
+        XCTAssertEqual(eventManager._pendingEvents?.isEmpty, true)
+    }
+
+    /// Positions outside the body describe some other request: nothing in this one can be
+    /// trusted to be valid, so the whole batch goes, as it does on any other 400.
+    func testRejectionNotMatchingTheBodyDiscardsTheWholeBatch() {
+        let discards = recordDiscards()
+        rejectBatch(#"[{"type":"impressions","errCode":"bad_request","eventIndices":[7]}]"#)
+        pushMixedBatch()
+
+        waitForDiscard(discards, .permanentlyRejected, 4)
+        XCTAssertEqual(mockClient.allPostedData.filter { entityIds($0).contains("c0") }.count, 1, "the batch was sent again")
+    }
+
+    func testRejectionOfAnArrayTheSDKNeverSendsDiscardsTheWholeBatch() {
+        let discards = recordDiscards()
+        rejectBatch(#"[{"type":"videoEvents","errCode":"bad_request","eventIndices":[0]}]"#)
+        pushMixedBatch()
+
+        waitForDiscard(discards, .permanentlyRejected, 4)
+        XCTAssertEqual(mockClient.allPostedData.filter { entityIds($0).contains("c0") }.count, 1, "the batch was sent again")
+    }
+
     #if canImport(UIKit) && !os(watchOS)
         /// Records begin/end; a test bundle has no UIApplication, so the real provider cannot be
         /// observed here.
