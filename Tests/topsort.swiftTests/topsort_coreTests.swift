@@ -318,6 +318,51 @@ class TopsortCoreTests: XCTestCase {
         XCTAssertEqual((pageviews.first?["page"] as? [String: Any])?["pageId"] as? String, "shoes")
     }
 
+    // MARK: - Fields the API rejects
+
+    func testTrackInvalidEventsAreDiscardedAndOtherEventsStillSent() throws {
+        let discards = DiscardRecorder()
+        var config = Configuration(apiKey: "test-key")
+        config.onEventsDiscarded = { discards.record($0, $1) }
+        try Topsort.shared.configure(config)
+        EventManager.shared.flushAt = 100
+        Topsort.shared.set(opaqueUserId: "test-user")
+        let product = Entity(type: .product, id: "p1")
+        let tomorrow = Date.now.addingTimeInterval(MAX_FUTURE_OCCURRED_AT + 60)
+
+        Topsort.shared.track(impression: Event(entity: product, occurredAt: Date.now, placement: Placement(path: "/search", position: 0)))
+        Topsort.shared.track(click: Event(entity: product, occurredAt: Date.now, additionalAttribution: Entity(type: .vendor, id: "v1")))
+        Topsort.shared.track(render: RenderEvent(resolvedBidId: "bid", occurredAt: tomorrow))
+        Topsort.shared.track(purchase: PurchaseEvent(items: [PurchaseItem(productId: "p1", unitPrice: 1)], occurredAt: Date.now, opaqueUserId: ""))
+        Topsort.shared.track(pageview: PageViewEvent(page: Page(type: "home", pageId: "home"), occurredAt: Date.now, opaqueUserId: ""))
+        Topsort.shared.track(click: Event(entity: product, occurredAt: Date.now, placement: Placement(path: "/search", position: 1)))
+        Topsort.shared.flush()
+
+        wait(for: [expectation(for: NSPredicate { _, _ in self.mockClient.postCalled }, evaluatedWith: nil)], timeout: 3)
+
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(mockClient.postData)) as? [String: Any])
+        XCTAssertEqual(Set(json.keys), ["clicks"])
+        XCTAssertEqual((json["clicks"] as? [[String: Any]])?.count, 1)
+        let invalid = NSPredicate { _, _ in discards.all.count == 5 }
+        wait(for: [expectation(for: invalid, evaluatedWith: nil)], timeout: 3)
+        XCTAssertTrue(discards.all.allSatisfy { $0.0 == .invalidEvent && $0.1 == 1 })
+    }
+
+    /// An impression dropped as invalid was never reported, so its bid must not count as reported.
+    func testInvalidImpressionDoesNotMarkItsBidReported() throws {
+        Topsort.shared.set(opaqueUserId: "test-user")
+        let bid = "bid-\(UUID().uuidString)"
+        Topsort.shared.track(impression: Event(resolvedBidId: bid, occurredAt: Date.now, placement: Placement(path: "")))
+        Topsort.shared.track(impression: Event(resolvedBidId: bid, occurredAt: Date.now, placement: Placement(path: "/home")))
+        Topsort.shared.flush()
+
+        wait(for: [expectation(for: NSPredicate { _, _ in self.mockClient.postCalled }, evaluatedWith: nil)], timeout: 3)
+
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(mockClient.postData)) as? [String: Any])
+        let impressions = try XCTUnwrap(json["impressions"] as? [[String: Any]])
+        XCTAssertEqual((impressions.first?["placement"] as? [String: Any])?["path"] as? String, "/home")
+    }
+
     // MARK: - Deprecated overload
 
     func testDeprecatedConfigureStillWorks() throws {
