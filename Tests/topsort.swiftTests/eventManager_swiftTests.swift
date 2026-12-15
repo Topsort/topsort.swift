@@ -538,6 +538,55 @@ class EventManagerTests: XCTestCase {
         }
     }
 
+    /// The shared EventManager also sends what earlier tests left behind, so the discard can
+    /// be larger than the 4 events this test pushed. A smaller count means only part of the
+    /// batch was dropped. This batch is the body that contains `c0`.
+    private func waitUntilBatchContainingC0IsDropped(_ discards: Discards) {
+        let settled = NSPredicate { _, _ in
+            let posts = self.mockClient.allPostedData.filter { self.entityIds($0).contains("c0") }
+            let stillPending = self.eventManager._pendingEvents?.values.contains { pending in
+                self.entityIds(pending.data).contains("c0")
+            } ?? false
+            let droppedWholeBatch = discards.all.contains { $0.0 == .permanentlyRejected && $0.1 >= 4 }
+            return posts.count >= 1 && !stillPending && droppedWholeBatch
+        }
+        wait(for: [expectation(for: settled, evaluatedWith: nil)], timeout: 3)
+    }
+
+    /// Rejects every event in the posted body. Indices come from that body: earlier tests can
+    /// leave events ahead of this batch and shift a fixed position.
+    private func rejectEveryIndexInBody() {
+        mockClient.postHandler = { [unowned self] body in
+            guard entityIds(body).contains("c0"),
+                  let events = try? JSONDecoder().decode(Events.self, from: body)
+            else { return .success(Data()) }
+            let failures = failureList(rejectingAllOf: events)
+            return failures == "[]" ? .success(Data()) : .failure(rejection(failures))
+        }
+    }
+
+    private func failureList(rejectingAllOf events: Events) -> String {
+        // Separate statements: one array of these optional counts times out the CI type checker.
+        let impressionCount = events.impressions?.count ?? 0
+        let clickCount = events.clicks?.count ?? 0
+        let purchaseCount = events.purchases?.count ?? 0
+        let pageviewCount = events.pageviews?.count ?? 0
+        let renderCount = events.renders?.count ?? 0
+        let groups: [(String, Int)] = [
+            ("impressions", impressionCount),
+            ("clicks", clickCount),
+            ("purchases", purchaseCount),
+            ("pageviews", pageviewCount),
+            ("renders", renderCount),
+        ]
+        let entries = groups.compactMap { type, count -> String? in
+            guard count > 0 else { return nil }
+            let indices = (0 ..< count).map { String($0) }.joined(separator: ",")
+            return "{\"type\":\"\(type)\",\"errCode\":\"bad_request\",\"eventIndices\":[\(indices)]}"
+        }
+        return "[\(entries.joined(separator: ","))]"
+    }
+
     func testRejectedEventsAreDiscardedAndTheRestResent() {
         let discards = recordDiscards()
         let rejected = rejection(#"[{"type":"impressions","errCode":"bad_request","field":"placement.position","rule":"min","eventIndices":[1]}]"#)
@@ -576,25 +625,24 @@ class EventManagerTests: XCTestCase {
 
     func testEveryEventRejectedSendsNothingMore() {
         let discards = recordDiscards()
-        rejectBatch(#"""
-        [{"type":"impressions","errCode":"bad_request","eventIndices":[0,1,2]},
-         {"type":"clicks","errCode":"bad_request","eventIndices":[0]}]
-        """#)
+        rejectEveryIndexInBody()
         pushMixedBatch()
 
-        waitForDiscard(discards, .permanentlyRejected, 4)
+        waitUntilBatchContainingC0IsDropped(discards)
         XCTAssertEqual(mockClient.allPostedData.filter { entityIds($0).contains("c0") }.count, 1, "the batch was sent again")
-        XCTAssertEqual(eventManager._pendingEvents?.isEmpty, true)
     }
 
     /// Positions outside the body describe some other request: nothing in this one can be
-    /// trusted to be valid, so the whole batch goes, as it does on any other 400.
+    /// trusted to be valid, so the whole batch goes, as it does on any other 400. The index
+    /// sits past the per-type cap, so impressions left by an earlier test cannot make it valid.
     func testRejectionNotMatchingTheBodyDiscardsTheWholeBatch() {
         let discards = recordDiscards()
-        rejectBatch(#"[{"type":"impressions","errCode":"bad_request","eventIndices":[7]}]"#)
+        rejectBatch(
+            #"[{"type":"impressions","errCode":"bad_request","eventIndices":[\#(MAX_EVENTS_PER_TYPE_PER_BATCH)]}]"#
+        )
         pushMixedBatch()
 
-        waitForDiscard(discards, .permanentlyRejected, 4)
+        waitUntilBatchContainingC0IsDropped(discards)
         XCTAssertEqual(mockClient.allPostedData.filter { entityIds($0).contains("c0") }.count, 1, "the batch was sent again")
     }
 
@@ -603,7 +651,7 @@ class EventManagerTests: XCTestCase {
         rejectBatch(#"[{"type":"videoEvents","errCode":"bad_request","eventIndices":[0]}]"#)
         pushMixedBatch()
 
-        waitForDiscard(discards, .permanentlyRejected, 4)
+        waitUntilBatchContainingC0IsDropped(discards)
         XCTAssertEqual(mockClient.allPostedData.filter { entityIds($0).contains("c0") }.count, 1, "the batch was sent again")
     }
 
