@@ -25,6 +25,8 @@ class MockHTTPClient: HTTPClient {
     }
 
     var postResult: Result<Data?, HTTPClientError>?
+    /// When set, `post` answers with this instead of `postResult`, given the posted body.
+    var postHandler: ((Data) -> Result<Data?, HTTPClientError>)?
     /// When set, `post` holds its callbacks until `completeDeferredPosts()` — for tests that
     /// need a request to still be in flight.
     var deferCallbacks = false
@@ -67,6 +69,8 @@ class MockHTTPClient: HTTPClient {
         recordPost(data: data)
         if deferCallbacks {
             lock.withLock { _deferred.append(callback) }
+        } else if let postHandler {
+            callback(postHandler(data))
         } else if let result = postResult {
             callback(result)
         }

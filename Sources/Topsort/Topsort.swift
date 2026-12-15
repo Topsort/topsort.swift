@@ -105,6 +105,9 @@ public class Topsort: TopsortProtocol {
             Logger.warning("track(impression:) called before configure(). Event dropped.")
             return
         }
+        if dropInvalid("Impression \(event.id)", event.fieldErrors) {
+            return
+        }
         // Organic impressions carry no bid and legitimately repeat as a product reappears.
         if let bidId = event.resolvedBidId, !reportedImpressionBids.markReported(bidId, for: event.opaqueUserId) {
             logRepeat("Dropping a repeat impression for resolvedBidId \(bidId). A resolved bid earns one impression; report it once, when the ad is shown, not every time its view appears.", in: reportedImpressionBids)
@@ -118,12 +121,18 @@ public class Topsort: TopsortProtocol {
             Logger.warning("track(click:) called before configure(). Event dropped.")
             return
         }
+        if dropInvalid("Click \(event.id)", event.fieldErrors) {
+            return
+        }
         EventManager.shared.push(event: .click(event))
     }
 
     public func track(purchase event: PurchaseEvent) {
         guard isConfigured else {
             Logger.warning("track(purchase:) called before configure(). Event dropped.")
+            return
+        }
+        if dropInvalid("Purchase \(event.id)", event.fieldErrors) {
             return
         }
         // The API fails the whole batch on one bad purchase, and a 4xx is never retried, so
@@ -146,12 +155,18 @@ public class Topsort: TopsortProtocol {
             Logger.warning("track(pageview:) called before configure(). Event dropped.")
             return
         }
+        if dropInvalid("Page view \(event.id)", event.fieldErrors) {
+            return
+        }
         EventManager.shared.push(event: .pageview(event))
     }
 
     public func track(render event: RenderEvent) {
         guard isConfigured else {
             Logger.warning("track(render:) called before configure(). Event dropped.")
+            return
+        }
+        if dropInvalid("Render \(event.id)", event.fieldErrors) {
             return
         }
         if !reportedRenderBids.markReported(event.resolvedBidId, for: event.opaqueUserId) {
@@ -184,6 +199,15 @@ public class Topsort: TopsortProtocol {
         } else {
             Logger.debug(message())
         }
+    }
+
+    /// The API fails the whole batch on one invalid event, so one sent anyway would cost every
+    /// event it travels with. True when the event is dropped here instead, where the log can say why.
+    private func dropInvalid(_ event: String, _ errors: [String]) -> Bool {
+        guard !errors.isEmpty else { return false }
+        Logger.error("\(event) not reported: \(errors.joined(separator: "; "))")
+        EventManager.shared.discardInvalid()
+        return true
     }
 
     public func flush() {

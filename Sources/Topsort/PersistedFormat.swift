@@ -20,6 +20,18 @@ enum EventItem: Codable {
 
 enum EventItemKind: Hashable {
     case click, impression, purchase, pageview, render
+
+    /// The kind held by the request array of that name.
+    init?(requestArray: String) {
+        switch requestArray {
+        case "clicks": self = .click
+        case "impressions": self = .impression
+        case "purchases": self = .purchase
+        case "pageviews": self = .pageview
+        case "renders": self = .render
+        default: return nil
+        }
+    }
 }
 
 extension [EventItem] {
@@ -57,6 +69,27 @@ extension Events {
         items += (pageviews ?? []).map { .pageview($0) }
         items += (renders ?? []).map { .render($0) }
         return items
+    }
+
+    /// Splits the events by their position within their request array, counting from 0. Nil
+    /// when a position is not in the body, since the positions then describe some other body.
+    func partition(rejecting positions: [EventItemKind: Set<Int>]) -> (kept: [EventItem], rejected: [EventItem])? {
+        var kept: [EventItem] = []
+        var rejected: [EventItem] = []
+        var counts: [EventItemKind: Int] = [:]
+        for item in toItems() {
+            let index = counts[item.kind, default: 0]
+            counts[item.kind] = index + 1
+            if positions[item.kind]?.contains(index) == true {
+                rejected.append(item)
+            } else {
+                kept.append(item)
+            }
+        }
+        let inBody = positions.allSatisfy { kind, indices in
+            indices.allSatisfy { 0 ..< counts[kind, default: 0] ~= $0 }
+        }
+        return inBody ? (kept, rejected) : nil
     }
 }
 
