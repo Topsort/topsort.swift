@@ -183,15 +183,20 @@ class EventManager {
             guard let data = encode(batch) else {
                 continue
             }
-            let id = UUID()
-            let pending = PendingEvents(id: id, data: data, createdAt: Date(), retries: 0, lastRetry: Date())
-            pendingEvents[id] = pending
-            inProgress.insert(id)
-
-            client.post(url: url, data: data, callback: { r in
-                self.process_response(id: id, result: r)
-            })
+            send(data)
         }
+    }
+
+    /// Must be called on serialQueue
+    private func send(_ data: Data) {
+        let id = UUID()
+        let pending = PendingEvents(id: id, data: data, createdAt: Date(), retries: 0, lastRetry: Date())
+        pendingEvents[id] = pending
+        inProgress.insert(id)
+
+        client.post(url: url, data: data, callback: { r in
+            self.process_response(id: id, result: r)
+        })
     }
 
     /// Must be called on serialQueue. Takes events off the front of the queue up to
@@ -257,7 +262,7 @@ class EventManager {
                         self.discarded(max(batch?.eventCount ?? 0, 1), reason: .retriesExhausted)
                         self.lost(batch)
                     }
-                } else {
+                } else if !self.discardOnlyRejected(id: id, error: error) {
                     let batch = self.pendingEvents.removeValue(forKey: id)
                     Logger.error("Failed to send events (non-retriable): \(error)")
                     self.discarded(max(batch?.eventCount ?? 0, 1), reason: .permanentlyRejected)
@@ -265,6 +270,39 @@ class EventManager {
                 }
             }
         }
+    }
+
+    /// Must be called on serialQueue. The API rejects the whole request when any event in it is
+    /// invalid, and lists every rejected event in the 400. Only those are discarded; the rest go
+    /// out again as a new batch, which is safe because the API deduplicates events by `id`. The
+    /// resend can be rejected for a reason the first response did not list, but every round
+    /// discards at least one event, so it ends. Returns false, leaving the batch untouched, when
+    /// the response does not identify the rejected events.
+    private func discardOnlyRejected(id: UUID, error: HTTPClientError) -> Bool {
+        guard case let .statusCode(400, .topsortError(response)) = error,
+              let failures = response.failures, !failures.isEmpty,
+              let batch = pendingEvents[id],
+              let events = try? JSONDecoder().decode(Events.self, from: batch.data)
+        else { return false }
+        var positions: [EventItemKind: Set<Int>] = [:]
+        for failure in failures {
+            guard let kind = EventItemKind(requestArray: failure.type) else { return false }
+            positions[kind, default: []].formUnion(failure.eventIndices)
+        }
+        guard let (kept, rejected) = events.partition(rejecting: positions), !rejected.isEmpty else {
+            return false
+        }
+        for failure in failures {
+            let rule = [failure.field, failure.rule].compactMap { $0 }.joined(separator: " ")
+            Logger.error("API rejected \(failure.type) at \(failure.eventIndices): \(failure.errCode) \(rule)")
+        }
+        pendingEvents.removeValue(forKey: id)
+        discarded(rejected.count, reason: .permanentlyRejected)
+        lost(rejected)
+        if !kept.isEmpty, let data = try? JSONEncoder().encode(kept.toEvents()) {
+            send(data)
+        }
+        return true
     }
 
     /// For an event rejected before it was ever queued, so there is nothing to remove. Routed

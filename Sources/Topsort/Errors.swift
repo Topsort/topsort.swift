@@ -35,6 +35,19 @@ public struct TopsortError: Error, Decodable {
     /// Only `errCode` is required by the API.
     public let message: String?
     public let errCode: TopsortErrorCode
+    /// Sent by `/v2/events` on a 400 that can be tied to events: every rejected event, by reason.
+    let failures: [EventFailure]?
+}
+
+/// One reason `/v2/events` rejected events, with the position of each event it applies to.
+struct EventFailure: Decodable {
+    /// The request array holding the events, such as `impressions`.
+    let type: String
+    let errCode: String
+    let field: String?
+    let rule: String?
+    /// Positions within the `type` array, counting from 0.
+    let eventIndices: [Int]
 }
 
 public enum TopsortErrorCode: Decodable {
