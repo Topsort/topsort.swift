@@ -10,7 +10,7 @@ on:
 jobs:
   typos:
     name: Check for language typos
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
