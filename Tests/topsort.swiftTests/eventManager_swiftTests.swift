@@ -566,17 +566,23 @@ class EventManagerTests: XCTestCase {
     }
 
     private func failureList(rejectingAllOf events: Events) -> String {
-        let groups = [
-            ("impressions", events.impressions?.count ?? 0),
-            ("clicks", events.clicks?.count ?? 0),
-            ("purchases", events.purchases?.count ?? 0),
-            ("pageviews", events.pageviews?.count ?? 0),
-            ("renders", events.renders?.count ?? 0),
+        // Separate statements: one array of these optional counts times out the CI type checker.
+        let impressionCount = events.impressions?.count ?? 0
+        let clickCount = events.clicks?.count ?? 0
+        let purchaseCount = events.purchases?.count ?? 0
+        let pageviewCount = events.pageviews?.count ?? 0
+        let renderCount = events.renders?.count ?? 0
+        let groups: [(String, Int)] = [
+            ("impressions", impressionCount),
+            ("clicks", clickCount),
+            ("purchases", purchaseCount),
+            ("pageviews", pageviewCount),
+            ("renders", renderCount),
         ]
         let entries = groups.compactMap { type, count -> String? in
             guard count > 0 else { return nil }
-            let indices = (0 ..< count).map(String.init).joined(separator: ",")
-            return #"{"type":"\#(type)","errCode":"bad_request","eventIndices":[\#(indices)]}"#
+            let indices = (0 ..< count).map { String($0) }.joined(separator: ",")
+            return "{\"type\":\"\(type)\",\"errCode\":\"bad_request\",\"eventIndices\":[\(indices)]}"
         }
         return "[\(entries.joined(separator: ","))]"
     }
