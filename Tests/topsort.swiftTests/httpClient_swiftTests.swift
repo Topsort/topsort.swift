@@ -114,6 +114,20 @@ class HTTPClientErrorTests: XCTestCase {
         XCTAssertNil(failures.last?.field)
     }
 
+    func testErrorDataKeepsErrCodeWhenFailuresHaveAnUnknownShape() {
+        let json = """
+        {"errCode": "bad_request", "message": "bad", "failures": [{"type": "impressions"}]}
+        """
+        guard case let .topsortError(tsError) = ErrorData(data: Data(json.utf8)) else {
+            return XCTFail("Expected .topsortError")
+        }
+        guard case .badRequest = tsError.errCode else {
+            return XCTFail("Expected .badRequest")
+        }
+        XCTAssertEqual(tsError.message, "bad")
+        XCTAssertNil(tsError.failures)
+    }
+
     func testErrorDataFallsBackToRawData() {
         let data = "not json".data(using: .utf8)
         let errorData = ErrorData(data: data)
